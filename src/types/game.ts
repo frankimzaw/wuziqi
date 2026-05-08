@@ -6,6 +6,7 @@ export const WHITE = 2;
 export type CellState = typeof EMPTY | typeof BLACK | typeof WHITE;
 export type Board = CellState[][];
 export type Difficulty = 'easy' | 'medium' | 'hard';
+export type GameMode = 'menu' | 'gomoku' | 'go';
 
 export interface Position {
   row: number;
