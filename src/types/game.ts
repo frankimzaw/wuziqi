@@ -1,9 +1,4 @@
-export const BOARD_SIZE = 19;
-export const EMPTY = 0;
-export const BLACK = 1;
-export const WHITE = 2;
-
-export type CellState = typeof EMPTY | typeof BLACK | typeof WHITE;
+export type CellState = 0 | 1 | 2;
 export type Board = CellState[][];
 export type Difficulty = 'easy' | 'medium' | 'hard';
 export type GameMode = 'menu' | 'gomoku' | 'go';

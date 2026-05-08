@@ -1,4 +1,4 @@
-export const BOARD_SIZE = 19;
+export const BOARD_SIZE = 24;
 export const WIN_LENGTH = 5;
 export const EMPTY = 0;
 export const BLACK = 1;

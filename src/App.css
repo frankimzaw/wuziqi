@@ -67,8 +67,6 @@
 
 .board {
   display: grid;
-  grid-template-columns: repeat(19, 32px);
-  grid-template-rows: repeat(19, 32px);
   background-color: #dcb35c;
   border: 1px solid #333;
   border-radius: 4px;
@@ -112,6 +110,23 @@
   transform: translateX(-50%);
   pointer-events: none;
   z-index: 0;
+}
+
+/* Edge clipping: trim lines at board boundaries */
+.cell-edge-top::after {
+  top: 50%;
+}
+
+.cell-edge-bottom::after {
+  bottom: 50%;
+}
+
+.cell-edge-left::before {
+  left: 50%;
+}
+
+.cell-edge-right::before {
+  right: 50%;
 }
 
 /* Stone - centered in the cell (on the grid intersection) */

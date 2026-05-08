@@ -6,6 +6,10 @@ interface BoardCellProps {
   col: number;
   value: CellState;
   isWinning: boolean;
+  edgeTop: boolean;
+  edgeBottom: boolean;
+  edgeLeft: boolean;
+  edgeRight: boolean;
   onClick: (row: number, col: number) => void;
 }
 
@@ -14,6 +18,10 @@ export default function BoardCell({
   col,
   value,
   isWinning,
+  edgeTop,
+  edgeBottom,
+  edgeLeft,
+  edgeRight,
   onClick,
 }: BoardCellProps) {
   const stone = value === EMPTY ? null : (
@@ -22,8 +30,18 @@ export default function BoardCell({
     />
   );
 
+  const edgeClass = [
+    edgeTop ? 'cell-edge-top' : '',
+    edgeBottom ? 'cell-edge-bottom' : '',
+    edgeLeft ? 'cell-edge-left' : '',
+    edgeRight ? 'cell-edge-right' : '',
+  ].filter(Boolean).join(' ');
+
   return (
-    <div className="board-cell" onClick={() => onClick(row, col)}>
+    <div
+      className={`board-cell ${edgeClass}`}
+      onClick={() => onClick(row, col)}
+    >
       {stone}
     </div>
   );

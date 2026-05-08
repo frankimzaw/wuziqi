@@ -33,7 +33,7 @@ export default function MainMenu({ onSelectMode }: MainMenuProps) {
         >
           <NodeIndexOutlined className="mode-card-icon" />
           <Title level={3}>围棋</Title>
-          <Text className="mode-card-desc">双人对弈 · 提子围空</Text>
+          <Text className="mode-card-desc">人机对战 · 提子围空</Text>
         </Card>
       </div>
     </div>

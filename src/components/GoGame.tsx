@@ -1,14 +1,15 @@
-import { useReducer, useCallback } from 'react';
-import { Typography, Tag, Badge, Button, Space, Modal } from 'antd';
-import { ReloadOutlined, HomeOutlined, UndoOutlined } from '@ant-design/icons';
-import { BOARD_SIZE, BLACK, WHITE } from '../constants/game';
-import type { Board, Position } from '../types/game';
+import { useReducer, useCallback, useEffect } from 'react';
+import { Typography, Tag, Badge, Button, Space, Modal, Spin, Select } from 'antd';
+import { ReloadOutlined, HomeOutlined, UndoOutlined, RobotOutlined } from '@ant-design/icons';
+import { BOARD_SIZE, BLACK, WHITE, DIFFICULTY_OPTIONS } from '../constants/game';
+import type { Board, Position, Difficulty } from '../types/game';
 import { createEmptyBoard } from '../utils/boardUtils';
 import {
   placeStone,
   serializeBoard,
   isKo,
   calculateScore,
+  getGoAiMove,
 } from '../utils/goLogic';
 import GameBoard from './GameBoard';
 
@@ -25,15 +26,19 @@ interface GoGameState {
   consecutivePasses: number;
   boardHistory: string[];
   score: { black: number; white: number } | null;
+  isAiThinking: boolean;
+  difficulty: Difficulty;
 }
 
 type GoAction =
   | { type: 'PLACE_STONE'; payload: Position }
+  | { type: 'AI_MOVE'; payload: Position | null }
   | { type: 'PASS' }
   | { type: 'RESTART' }
-  | { type: 'CALCULATE_SCORE' };
+  | { type: 'SET_AI_THINKING'; payload: boolean }
+  | { type: 'SET_DIFFICULTY'; payload: Difficulty };
 
-function createInitialGoState(): GoGameState {
+function createInitialGoState(difficulty: Difficulty = 'medium'): GoGameState {
   return {
     board: createEmptyBoard(),
     currentPlayer: BLACK,
@@ -45,47 +50,83 @@ function createInitialGoState(): GoGameState {
     consecutivePasses: 0,
     boardHistory: [],
     score: null,
+    isAiThinking: false,
+    difficulty,
   };
 }
 
 function goReducer(state: GoGameState, action: GoAction): GoGameState {
   switch (action.type) {
     case 'PLACE_STONE': {
-      if (state.gameStatus !== 'playing') return state;
+      if (state.gameStatus !== 'playing' || state.isAiThinking) return state;
+      if (state.currentPlayer !== BLACK) return state;
       const { row, col } = action.payload;
 
-      const result = placeStone(state.board, row, col, state.currentPlayer);
+      const result = placeStone(state.board, row, col, BLACK);
       if (!result.success) return state;
-
-      // KO check
       if (isKo(result.newBoard, state.boardHistory)) return state;
-
-      const captured = state.currentPlayer === BLACK
-        ? result.captures.length
-        : 0;
-      const capturedByOpponent = state.currentPlayer === WHITE
-        ? result.captures.length
-        : 0;
 
       return {
         ...state,
         board: result.newBoard,
-        currentPlayer: state.currentPlayer === BLACK ? WHITE : BLACK,
+        currentPlayer: WHITE,
         moveCount: state.moveCount + 1,
         lastMove: { row, col },
         consecutivePasses: 0,
         boardHistory: [...state.boardHistory, serializeBoard(state.board)],
-        capturedByBlack: state.capturedByBlack + captured,
-        capturedByWhite: state.capturedByWhite + capturedByOpponent,
+        capturedByBlack: state.capturedByBlack + result.captures.length,
+      };
+    }
+
+    case 'AI_MOVE': {
+      if (state.gameStatus !== 'playing') return state;
+
+      if (action.payload === null) {
+        const newConsecutivePasses = state.consecutivePasses + 1;
+        if (newConsecutivePasses >= 2) {
+          const score = calculateScore(state.board, {
+            black: state.capturedByBlack,
+            white: state.capturedByWhite,
+          });
+          return {
+            ...state,
+            gameStatus: 'ended',
+            consecutivePasses: newConsecutivePasses,
+            isAiThinking: false,
+            score,
+          };
+        }
+        return {
+          ...state,
+          currentPlayer: BLACK,
+          consecutivePasses: newConsecutivePasses,
+          boardHistory: [...state.boardHistory, serializeBoard(state.board)],
+          isAiThinking: false,
+        };
+      }
+
+      const { row, col } = action.payload;
+      const result = placeStone(state.board, row, col, WHITE);
+      if (!result.success) return state;
+
+      return {
+        ...state,
+        board: result.newBoard,
+        currentPlayer: BLACK,
+        moveCount: state.moveCount + 1,
+        lastMove: { row, col },
+        consecutivePasses: 0,
+        boardHistory: [...state.boardHistory, serializeBoard(state.board)],
+        capturedByWhite: state.capturedByWhite + result.captures.length,
+        isAiThinking: false,
       };
     }
 
     case 'PASS': {
-      if (state.gameStatus !== 'playing') return state;
+      if (state.gameStatus !== 'playing' || state.isAiThinking) return state;
       const newConsecutivePasses = state.consecutivePasses + 1;
 
       if (newConsecutivePasses >= 2) {
-        // Game ends
         const score = calculateScore(state.board, {
           black: state.capturedByBlack,
           white: state.capturedByWhite,
@@ -100,14 +141,20 @@ function goReducer(state: GoGameState, action: GoAction): GoGameState {
 
       return {
         ...state,
-        currentPlayer: state.currentPlayer === BLACK ? WHITE : BLACK,
+        currentPlayer: WHITE,
         consecutivePasses: newConsecutivePasses,
         boardHistory: [...state.boardHistory, serializeBoard(state.board)],
       };
     }
 
+    case 'SET_AI_THINKING':
+      return { ...state, isAiThinking: action.payload };
+
+    case 'SET_DIFFICULTY':
+      return createInitialGoState(action.payload);
+
     case 'RESTART':
-      return createInitialGoState();
+      return createInitialGoState(state.difficulty);
 
     default:
       return state;
@@ -119,7 +166,7 @@ interface GoGameProps {
 }
 
 export default function GoGame({ onBackToMenu }: GoGameProps) {
-  const [state, dispatch] = useReducer(goReducer, undefined, createInitialGoState);
+  const [state, dispatch] = useReducer(goReducer, 'medium' as Difficulty, createInitialGoState);
 
   const handleCellClick = useCallback(
     (row: number, col: number) => {
@@ -136,8 +183,28 @@ export default function GoGame({ onBackToMenu }: GoGameProps) {
     dispatch({ type: 'RESTART' });
   }, []);
 
+  const handleDifficultyChange = useCallback((value: Difficulty) => {
+    dispatch({ type: 'SET_DIFFICULTY', payload: value });
+  }, []);
+
+  // AI auto-move when it's AI's turn
+  useEffect(() => {
+    if (state.gameStatus !== 'playing' || state.currentPlayer !== WHITE) return;
+
+    dispatch({ type: 'SET_AI_THINKING', payload: true });
+
+    const delay = state.difficulty === 'hard' ? 600 : 300;
+
+    const timer = setTimeout(() => {
+      const move = getGoAiMove(state.board, WHITE, state.boardHistory, state.difficulty);
+      dispatch({ type: 'AI_MOVE', payload: move ?? null });
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [state.currentPlayer, state.gameStatus, state.board, state.boardHistory, state.difficulty]);
+
   const turnText = state.gameStatus === 'playing'
-    ? state.currentPlayer === BLACK ? '黑棋走' : '白棋走'
+    ? state.currentPlayer === BLACK ? '你的回合（黑棋）' : 'AI 思考中...'
     : '游戏结束';
 
   const turnColor = state.currentPlayer === BLACK ? 'black' : 'white';
@@ -150,7 +217,21 @@ export default function GoGame({ onBackToMenu }: GoGameProps) {
     <>
       <div className="game-header">
         <Title level={2} className="game-title">围棋</Title>
-        <Tag color={turnColor}>{turnText}</Tag>
+        <div className="difficulty-selector">
+          <span className="difficulty-label">AI 难度：</span>
+          <Select
+            value={state.difficulty}
+            onChange={handleDifficultyChange}
+            options={DIFFICULTY_OPTIONS.map(d => ({ value: d.value, label: d.label }))}
+            style={{ width: 120 }}
+            disabled={state.isAiThinking}
+          />
+        </div>
+        {state.isAiThinking ? (
+          <Spin size="small" />
+        ) : (
+          <Tag color={turnColor}>{turnText}</Tag>
+        )}
       </div>
 
       <div className="go-info">
@@ -180,14 +261,20 @@ export default function GoGame({ onBackToMenu }: GoGameProps) {
 
       <div className="game-controls">
         <Space>
-          <Button
-            icon={<UndoOutlined />}
-            onClick={handlePass}
-            size="large"
-            disabled={state.gameStatus !== 'playing'}
-          >
-            虚手（Pass）
-          </Button>
+          {state.isAiThinking ? (
+            <Button icon={<RobotOutlined />} size="large" disabled>
+              <span>AI 思考中 <Spin size="small" /></span>
+            </Button>
+          ) : (
+            <Button
+              icon={<UndoOutlined />}
+              onClick={handlePass}
+              size="large"
+              disabled={state.gameStatus !== 'playing' || state.currentPlayer !== BLACK}
+            >
+              虚手（Pass）
+            </Button>
+          )}
           <Button
             type="primary"
             icon={<ReloadOutlined />}
@@ -230,23 +317,23 @@ export default function GoGame({ onBackToMenu }: GoGameProps) {
                 <div className="go-score-item">
                   <div className="stone-indicator stone-indicator-black" />
                   <div>
-                    <div className="go-score-label">黑棋</div>
+                    <div className="go-score-label">黑棋（你）</div>
                     <div className="go-score-value">{state.score.black.toFixed(1)}</div>
                   </div>
                 </div>
                 <div className="go-score-item">
                   <div className="stone-indicator stone-indicator-white" />
                   <div>
-                    <div className="go-score-label">白棋（含贴目）</div>
+                    <div className="go-score-label">白棋（AI，含贴目）</div>
                     <div className="go-score-value">{state.score.white.toFixed(1)}</div>
                   </div>
                 </div>
               </div>
               <div className="go-result">
                 {state.score.black > state.score.white
-                  ? '黑棋胜！'
+                  ? '你赢了！🎉'
                   : state.score.white > state.score.black
-                    ? '白棋胜！'
+                    ? 'AI 获胜！'
                     : '平局！'}
               </div>
             </div>

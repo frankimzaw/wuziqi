@@ -1,5 +1,5 @@
 import { BOARD_SIZE, EMPTY, BLACK, WHITE } from '../constants/game';
-import type { Board, CellState, Position } from '../types/game';
+import type { Board, CellState, Difficulty, Position } from '../types/game';
 import { deepCloneBoard, inBounds } from './boardUtils';
 
 export interface GoPlaceResult {
@@ -118,6 +118,102 @@ export function serializeBoard(board: Board): string {
 export function isKo(newBoard: Board, history: string[]): boolean {
   const key = serializeBoard(newBoard);
   return history.includes(key);
+}
+
+/**
+ * Heuristic Go AI with three difficulty levels.
+ * Evaluates each empty intersection and returns the best move,
+ * or null to pass (no good move found).
+ *
+ * - easy:   Low capture weight, heavy randomness, more likely to pass
+ * - medium: Balanced scoring with slight randomness (default)
+ * - hard:   High capture weight, 1-ply lookahead, no randomness
+ */
+export function getGoAiMove(
+  board: Board,
+  player: CellState,
+  history: string[],
+  difficulty: Difficulty = 'medium',
+): Position | null {
+  const opponent = player === BLACK ? WHITE : BLACK;
+  let bestScore = -Infinity;
+  let bestMove: Position | null = null;
+
+  const captureWeight = difficulty === 'easy' ? 30 : difficulty === 'hard' ? 200 : 100;
+  const passThreshold = difficulty === 'easy' ? 60 : 0;
+
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      if (board[r][c] !== EMPTY) continue;
+
+      // Easy: randomly skip some positions to play worse
+      if (difficulty === 'easy' && Math.random() < 0.15) continue;
+
+      const result = placeStone(board, r, c, player);
+      if (!result.success) continue;
+      if (isKo(result.newBoard, history)) continue;
+
+      let score = 0;
+
+      // Captures
+      score += result.captures.length * captureWeight;
+
+      // Liberties after move
+      const group = getGroup(result.newBoard, r, c);
+      const libs = countLiberties(result.newBoard, group);
+      score += libs * 5;
+
+      // Adjacent stones (connection pressure)
+      for (const [dr, dc] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (inBounds(nr, nc)) {
+          if (board[nr][nc] === player) score += 3;
+          if (board[nr][nc] === opponent) score += 2;
+        }
+      }
+
+      // Center preference
+      const centerDist = Math.abs(r - (BOARD_SIZE - 1) / 2)
+        + Math.abs(c - (BOARD_SIZE - 1) / 2);
+      score += (BOARD_SIZE - centerDist) * 0.2;
+
+      // Self-atari penalty
+      if (libs === 1 && result.captures.length === 0) {
+        score -= difficulty === 'hard' ? 30 : 20;
+      }
+
+      // Hard: 1-ply lookahead — check opponent's best response
+      if (difficulty === 'hard') {
+        let opponentThreat = 0;
+        for (const [dr, dc] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (!inBounds(nr, nc) || result.newBoard[nr][nc] !== EMPTY) continue;
+          const oppResult = placeStone(result.newBoard, nr, nc, opponent);
+          if (oppResult.success) {
+            opponentThreat += oppResult.captures.length * 150;
+          }
+        }
+        score -= opponentThreat;
+      }
+
+      // Difficulty-based randomness
+      if (difficulty === 'easy') {
+        score += Math.random() * 50;
+      } else if (difficulty === 'medium') {
+        score += Math.random() * 10;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMove = { row: r, col: c };
+      }
+    }
+  }
+
+  if (bestScore <= passThreshold) return null;
+  return bestMove;
 }
 
 /**
